@@ -1,0 +1,360 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  Achievement, Game, NewsItem, Player,
+  ago, art, getAchievements, getFriends, getNews, getProfile, gigabytes, hours, launch, loadLibrary,
+} from "./api";
+import "./App.css";
+
+type View = { page: "home" } | { page: "library" } | { page: "game"; appid: number };
+type Filter = "all" | "installed";
+type Sort = "recent" | "playtime" | "name";
+
+const PlayIcon = () => (
+  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z" /></svg>
+);
+const SearchIcon = () => (
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
+  </svg>
+);
+
+/** Image avec repli sur un aplat portant le nom du jeu si le visuel manque. */
+function Cover({ game, kind, className }: { game: Game; kind: "capsule" | "hero" | "header"; className?: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [game.appid]);
+  if (failed) return <div className={`${className ?? ""} cover-fallback`}>{kind === "hero" ? "" : game.name}</div>;
+  return <img className={className} src={art(game.appid, kind)} alt={kind === "capsule" ? game.name : ""} onError={() => setFailed(true)} />;
+}
+
+function PlayButton({ game, large }: { game: Game; large?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try { await launch(game); } finally { setTimeout(() => setBusy(false), 4000); }
+  };
+  return (
+    <button className={`btn-primary ${large ? "large" : ""}`} onClick={run} disabled={busy}>
+      <PlayIcon />{busy ? "Lancement…" : game.installed ? "Jouer" : "Installer"}
+    </button>
+  );
+}
+
+function Grid({ games, open }: { games: Game[]; open: (g: Game) => void }) {
+  return (
+    <div className="grid">
+      {games.map((g) => (
+        <button key={g.appid} className="tile" onClick={() => open(g)} title={g.name}>
+          <Cover game={g} kind="capsule" />
+          {g.installed && <span className="dot" aria-label="Installé" />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Home({ games, open }: { games: Game[]; open: (g: Game) => void }) {
+  const recent = useMemo(
+    () => [...games].sort((a, b) => b.rtime_last_played - a.rtime_last_played || Number(b.installed) - Number(a.installed)),
+    [games],
+  );
+  const hero = recent[0];
+  if (!hero) return <p className="empty">Aucun jeu trouvé.</p>;
+  return (
+    <>
+      <section className="hero card">
+        <Cover game={hero} kind="hero" className="hero-img" />
+        <div className="hero-shade" />
+        <div className="hero-body">
+          <div className="eyebrow">Continuer à jouer</div>
+          <h1>{hero.name}</h1>
+          <div className="muted-light">{hours(hero.playtime_forever)} · Dernière session : {ago(hero.rtime_last_played).toLowerCase()}</div>
+          <div className="row">
+            <PlayButton game={hero} />
+            <button className="btn-ghost" onClick={() => open(hero)}>Détails</button>
+          </div>
+        </div>
+      </section>
+
+      <section className="block">
+        <h2>Récemment joués</h2>
+        <div className="recents">
+          {recent.slice(1, 4).map((g) => (
+            <button key={g.appid} className="recent" onClick={() => open(g)}>
+              <Cover game={g} kind="header" />
+              <span>
+                <strong>{g.name}</strong>
+                <small>{ago(g.rtime_last_played)} · {hours(g.playtime_forever)}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="block">
+        <h2>Bibliothèque</h2>
+        <Grid games={recent.slice(0, 18)} open={open} />
+      </section>
+    </>
+  );
+}
+
+function Library({ games, open }: { games: Game[]; open: (g: Game) => void }) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("recent");
+  const installedCount = games.filter((g) => g.installed).length;
+  const shown = useMemo(() => {
+    const list = filter === "installed" ? games.filter((g) => g.installed) : [...games];
+    if (sort === "name") list.sort((a, b) => a.name.localeCompare(b.name, "fr"));
+    else if (sort === "playtime") list.sort((a, b) => b.playtime_forever - a.playtime_forever);
+    else list.sort((a, b) => b.rtime_last_played - a.rtime_last_played);
+    return list;
+  }, [games, filter, sort]);
+  const sorts: [Sort, string][] = [["recent", "Récents"], ["playtime", "Temps de jeu"], ["name", "A → Z"]];
+  return (
+    <section className="block">
+      <div className="block-head">
+        <h2>Bibliothèque</h2>
+        <div className="row wrap">
+          <button className={`chip ${filter === "all" ? "on" : ""}`} onClick={() => setFilter("all")}>Tous · {games.length}</button>
+          <button className={`chip ${filter === "installed" ? "on" : ""}`} onClick={() => setFilter("installed")}>Installés · {installedCount}</button>
+          <span className="sep" />
+          {sorts.map(([key, label]) => (
+            <button key={key} className={`chip ${sort === key ? "on" : ""}`} onClick={() => setSort(key)}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <Grid games={shown} open={open} />
+    </section>
+  );
+}
+
+function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back: () => void }) {
+  const [achievements, setAchievements] = useState<Achievement[] | null>(null);
+  const [news, setNews] = useState<NewsItem[]>([]);
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    setAchievements(null); setNews([]); setShowAll(false);
+    getAchievements(game.appid).then(setAchievements).catch(() => setAchievements([]));
+    getNews(game.appid).then((n) => setNews(n ?? [])).catch(() => setNews([]));
+  }, [game.appid]);
+
+  const done = achievements?.filter((a) => a.achieved).length ?? 0;
+  const total = achievements?.length ?? 0;
+  const sorted = useMemo(
+    () => [...(achievements ?? [])].sort((a, b) => Number(b.achieved) - Number(a.achieved) || b.unlocktime - a.unlocktime),
+    [achievements],
+  );
+  const playing = friends.filter((f) => f.gameid === String(game.appid));
+
+  return (
+    <>
+      <section className="hero game-hero">
+        <Cover game={game} kind="hero" className="hero-img" />
+        <div className="hero-shade" />
+        <button className="back" onClick={back}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+          Retour
+        </button>
+        <div className="game-foot">
+          <div className="hero-body static">
+            <div className={`eyebrow ${game.installed ? "" : "off"}`}>
+              {game.installed && <span className="dot inline" />}{game.installed ? "Installé" : "Non installé"}
+            </div>
+            <h1>{game.name}</h1>
+            <div className="row"><PlayButton game={game} large /></div>
+          </div>
+          <div className="stats">
+            <div><b>{game.playtime_forever ? hours(game.playtime_forever) : "0 h"}</b><span>Temps de jeu</span></div>
+            <div><b>{ago(game.rtime_last_played)}</b><span>Dernière session</span></div>
+            {total > 0 && <div><b>{done} / {total}</b><span>Succès</span></div>}
+          </div>
+        </div>
+      </section>
+
+      <div className="columns">
+        <section className="main-col">
+          {total > 0 && (
+            <>
+              <div className="block-head">
+                <h2>Succès</h2>
+                {total > 4 && <button className="link" onClick={() => setShowAll(!showAll)}>{showAll ? "Réduire" : "Tout voir"}</button>}
+              </div>
+              <div className="bar"><div style={{ width: `${(done / total) * 100}%` }} /></div>
+              <div className="achievements">
+                {(showAll ? sorted : sorted.slice(0, 4)).map((a) => (
+                  <div key={a.apiname} className={`achievement ${a.achieved ? "" : "locked"}`}>
+                    <img src={a.achieved ? a.icon : a.icongray} alt="" />
+                    <span>
+                      <strong>{a.name}</strong>
+                      <small>{a.achieved ? `Débloqué · ${ago(a.unlocktime).toLowerCase()}` : a.description || "Verrouillé"}</small>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          {news.length > 0 && (
+            <>
+              <h2 className="spaced">Actualités</h2>
+              <div className="news">
+                {news.slice(0, 3).map((n) => (
+                  <button key={n.gid} onClick={() => openUrl(n.url)}>
+                    <span>{n.title}</span><small>{ago(n.date)}</small>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+
+        <aside>
+          {playing.length > 0 && (
+            <>
+              <h2>Amis qui y jouent</h2>
+              {playing.map((f) => <FriendRow key={f.steamid} friend={f} />)}
+            </>
+          )}
+          <div className="info card">
+            {game.installed && <div><span>Taille sur le disque</span><b>{gigabytes(game.sizeOnDisk)}</b></div>}
+            {game.installDir && <div><span>Emplacement</span><b title={game.installDir}>{game.installDir.split(/[\\/]steamapps/)[0]}</b></div>}
+            <button className="link" onClick={() => openUrl(`https://store.steampowered.com/app/${game.appid}`)}>Ouvrir la page du store</button>
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function FriendRow({ friend }: { friend: Player }) {
+  const inGame = !!friend.gameextrainfo;
+  const online = friend.personastate !== 0;
+  return (
+    <div className="friend">
+      <span className="avatar">
+        <img src={friend.avatarfull} alt="" />
+        <i className={inGame ? "in-game" : online ? "online" : ""} />
+      </span>
+      <span>
+        <strong>{friend.personaname}</strong>
+        <small className={inGame ? "accent" : ""}>{inGame ? friend.gameextrainfo : online ? "En ligne" : "Hors ligne"}</small>
+      </span>
+    </div>
+  );
+}
+
+function FriendsPanel({ friends, close }: { friends: Player[]; close: () => void }) {
+  return (
+    <div className="overlay" onClick={close}>
+      <aside className="panel" onClick={(e) => e.stopPropagation()} aria-label="Amis">
+        <h2>Amis</h2>
+        {friends.length === 0 && <p className="muted">Aucun ami visible. La liste d'amis doit être publique sur ton profil Steam.</p>}
+        {friends.map((f) => <FriendRow key={f.steamid} friend={f} />)}
+      </aside>
+    </div>
+  );
+}
+
+function Search({ games, open, close }: { games: Game[]; open: (g: Game) => void; close: () => void }) {
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), []);
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q ? games.filter((g) => g.name.toLowerCase().includes(q)) : games.filter((g) => g.installed);
+    return list.sort((a, b) => Number(b.installed) - Number(a.installed) || b.rtime_last_played - a.rtime_last_played).slice(0, 7);
+  }, [query, games]);
+  useEffect(() => setIndex(0), [query]);
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setIndex((i) => Math.min(i + 1, results.length - 1)); }
+    if (e.key === "ArrowUp") { e.preventDefault(); setIndex((i) => Math.max(i - 1, 0)); }
+    if (e.key === "Escape") close();
+    if (e.key === "Enter" && results[index]) {
+      // Entrée lance le jeu, Maj+Entrée ouvre sa page.
+      if (e.shiftKey) open(results[index]); else launch(results[index]);
+      close();
+    }
+  };
+  return (
+    <div className="overlay center" onClick={close}>
+      <div className="search" onClick={(e) => e.stopPropagation()}>
+        <label><SearchIcon /><input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKey} placeholder="Rechercher un jeu" aria-label="Rechercher un jeu" /></label>
+        {results.map((g, i) => (
+          <button key={g.appid} className={i === index ? "on" : ""} onMouseEnter={() => setIndex(i)} onClick={() => { open(g); close(); }}>
+            <Cover game={g} kind="header" />
+            <span>{g.name}</span>
+            <small>{g.installed ? "Entrée pour jouer" : "Non installé"}</small>
+          </button>
+        ))}
+        {query && results.length === 0 && <p className="muted">Aucun jeu ne correspond.</p>}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [view, setView] = useState<View>({ page: "home" });
+  const [games, setGames] = useState<Game[] | null>(null);
+  const [profile, setProfile] = useState<Player | null>(null);
+  const [friends, setFriends] = useState<Player[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [showFriends, setShowFriends] = useState(false);
+
+  const refreshFriends = () => getFriends().then(setFriends).catch(() => setFriends([]));
+
+  useEffect(() => {
+    loadLibrary().then((r) => { setGames(r.games); setError(r.warning ?? null); }).catch((e) => setError(String(e)));
+    getProfile().then(setProfile).catch(() => {});
+    refreshFriends();
+    const timer = setInterval(refreshFriends, 60_000);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearching(true); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { clearInterval(timer); window.removeEventListener("keydown", onKey); };
+  }, []);
+
+  const open = (g: Game) => { setView({ page: "game", appid: g.appid }); window.scrollTo(0, 0); };
+  const current = view.page === "game" ? games?.find((g) => g.appid === view.appid) : undefined;
+  const onlineCount = friends.filter((f) => f.personastate !== 0).length;
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="logo">LYKO</div>
+        <nav>
+          <button className={view.page === "home" ? "on" : ""} onClick={() => setView({ page: "home" })}>Accueil</button>
+          <button className={view.page !== "home" ? "on" : ""} onClick={() => setView({ page: "library" })}>Bibliothèque</button>
+          <button onClick={() => setShowFriends(true)}>Amis{onlineCount > 0 && <em>{onlineCount}</em>}</button>
+        </nav>
+        <div className="row">
+          <button className="icon-btn" aria-label="Rechercher (Ctrl+K)" title="Rechercher (Ctrl+K)" onClick={() => setSearching(true)}><SearchIcon /></button>
+          <span className="avatar me">
+            {profile ? <img src={profile.avatarfull} alt={profile.personaname} /> : null}
+            <i className="in-game" />
+          </span>
+        </div>
+      </header>
+
+      <main>
+        {error && (
+          <div className="error card">
+            <h2>Bibliothèque Steam incomplète</h2>
+            <p>{error}</p>
+            <p className="muted">Seuls les jeux installés sur ce PC sont affichés.</p>
+          </div>
+        )}
+        {!games && !error && <p className="empty">Chargement…</p>}
+        {games && view.page === "home" && <Home games={games} open={open} />}
+        {games && view.page === "library" && <Library games={games} open={open} />}
+        {games && current && <GamePage game={current} friends={friends} back={() => setView({ page: "library" })} />}
+      </main>
+
+      {searching && games && <Search games={games} open={open} close={() => setSearching(false)} />}
+      {showFriends && <FriendsPanel friends={friends} close={() => setShowFriends(false)} />}
+    </div>
+  );
+}
