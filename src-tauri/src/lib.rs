@@ -70,7 +70,7 @@ fn launch_game(app: tauri::AppHandle, appid: u32, install: bool) -> Result<(), S
     };
     app.opener()
         .open_url(url, None::<&str>)
-        .map_err(|e| e.to_string())
+        .map_err(|_| "Impossible d'ouvrir Steam. Vérifie qu'il est bien installé.".to_string())
 }
 
 fn load_env() {

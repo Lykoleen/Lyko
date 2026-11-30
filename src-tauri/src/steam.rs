@@ -55,8 +55,10 @@ pub struct Achievement {
     pub icongray: String,
 }
 
-fn err<E: std::fmt::Display>(e: E) -> String {
-    e.to_string()
+/// Les erreurs techniques (réseau, format) sont en anglais : on affiche un message français.
+fn err<E: std::fmt::Display>(_e: E) -> String {
+    "Connexion à Steam impossible ou réponse illisible. Vérifie ta connexion internet et réessaie."
+        .to_string()
 }
 
 impl Steam {
@@ -88,7 +90,10 @@ impl Steam {
             return Err("Clé API refusée (403). Vérifie STEAM_API_KEY.".into());
         }
         if !status.is_success() {
-            return Err(format!("Steam API {path} : HTTP {status}"));
+            return Err(format!(
+                "Steam a répondu avec une erreur (code {}).",
+                status.as_u16()
+            ));
         }
         res.json().await.map_err(err)
     }
@@ -98,7 +103,10 @@ impl Steam {
         for chunk in ids.chunks(100) {
             let joined = chunk.join(",");
             let v = self
-                .get("ISteamUser/GetPlayerSummaries/v2/", &[("steamids", &joined)])
+                .get(
+                    "ISteamUser/GetPlayerSummaries/v2/",
+                    &[("steamids", &joined)],
+                )
                 .await?;
             let list: Vec<Player> =
                 serde_json::from_value(v["response"]["players"].clone()).map_err(err)?;
@@ -123,6 +131,7 @@ impl Steam {
                     ("steamid", &self.steam_id),
                     ("include_appinfo", "1"),
                     ("include_played_free_games", "1"),
+                    ("language", "french"),
                 ],
             )
             .await?;
@@ -140,7 +149,11 @@ impl Steam {
         let v = self
             .get(
                 "IPlayerService/GetRecentlyPlayedGames/v1/",
-                &[("steamid", &self.steam_id), ("count", "10")],
+                &[
+                    ("steamid", &self.steam_id),
+                    ("count", "10"),
+                    ("language", "french"),
+                ],
             )
             .await?;
         Ok(serde_json::from_value(v["response"]["games"].clone()).unwrap_or_default())
