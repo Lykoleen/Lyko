@@ -15,7 +15,7 @@ npm run tauri signer generate -- -w "%USERPROFILE%\.tauri\lyko.key"
 Choisis un mot de passe. La commande crée deux fichiers dans `%USERPROFILE%\.tauri\` :
 
 - `lyko.key` : la clé **privée**. Ne la mets jamais dans le dépôt et ne l'envoie à personne. Garde-en une copie en lieu sûr : si tu la perds, les installations existantes ne pourront plus se mettre à jour.
-- `lyko.key.pub` : la clé **publique**. Son contenu va dans `src-tauri/tauri.conf.json`, à la place de `CLE_PUBLIQUE_A_REMPLACER`.
+- `lyko.key.pub` : la clé **publique**. Son contenu va dans `src-tauri/tauri.conf.json`, ligne `"pubkey"` (déjà renseignée).
 
 ### 2. Donner la clé privée à GitHub
 
@@ -26,7 +26,7 @@ Sur GitHub : dépôt Lyko > Settings > Secrets and variables > Actions > New rep
 
 ### 3. Rendre les téléchargements accessibles
 
-Lyko télécharge ses mises à jour depuis la page Releases du dépôt. Elle doit être lisible sans compte GitHub, donc le dépôt doit être public.
+Lyko télécharge ses mises à jour depuis la page Releases du dépôt. Elle doit être lisible sans compte GitHub, donc le dépôt doit rester public.
 
 ## À chaque nouvelle version
 
