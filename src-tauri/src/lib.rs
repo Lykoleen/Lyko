@@ -116,6 +116,20 @@ fn get_installed() -> Vec<local::InstalledGame> {
     local::installed_games()
 }
 
+/// Jeux installés dont Steam prépare ou télécharge une mise à jour (interrogé toutes les quelques secondes).
+#[tauri::command]
+fn get_updates() -> Vec<local::InstalledGame> {
+    local::installed_games().into_iter().filter(|g| g.update.is_some()).collect()
+}
+
+/// Force Steam à mettre le jeu à jour : la vérification des fichiers télécharge la dernière version.
+#[tauri::command]
+fn start_update(app: tauri::AppHandle, appid: u32) -> Result<(), String> {
+    app.opener()
+        .open_url(format!("steam://validate/{appid}"), None::<&str>)
+        .map_err(|_| "Impossible d'ouvrir Steam. Vérifie qu'il est bien installé.".to_string())
+}
+
 #[tauri::command]
 fn get_art() -> std::collections::HashMap<u32, local::Art> {
     local::all_art()
@@ -176,8 +190,10 @@ pub fn run() {
             get_app_details,
             get_installed,
             get_art,
+            get_updates,
+            start_update,
             launch_game
         ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .expect("Impossible de démarrer Lyko");
 }

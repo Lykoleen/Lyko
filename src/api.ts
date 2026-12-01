@@ -34,7 +34,13 @@ export type Screenshot = { id: number; path_thumbnail: string; path_full: string
 export type Details = { short_description?: string; screenshots?: Screenshot[] };
 
 type Art = { capsule?: string | null; hero?: string | null; header?: string | null; logo?: string | null };
-type Installed = { appid: number; name: string; install_dir: string; size_on_disk: number };
+export type UpdateInfo = {
+  phase: "attente" | "telechargement" | "installation" | "pause" | "verification";
+  done: number;
+  total: number;
+  running: boolean;
+};
+type Installed = { appid: number; name: string; install_dir: string; size_on_disk: number; update?: UpdateInfo | null };
 type Owned = { appid: number; name: string; playtime_forever: number; rtime_last_played: number };
 
 let artCache: Record<number, Art> = {};
@@ -82,6 +88,12 @@ export const getProfile = () => invoke<Player>("get_profile");
 export const getFriends = () => invoke<Player[]>("get_friends");
 export const getAchievements = (appid: number) => invoke<Achievement[]>("get_achievements", { appid });
 export const getDetails = (appid: number) => invoke<Details>("get_app_details", { appid });
+/** Mises à jour en attente ou en cours, par appid. */
+export async function getUpdates(): Promise<Record<number, UpdateInfo>> {
+  const list = await invoke<Installed[]>("get_updates");
+  return Object.fromEntries(list.filter((i) => i.update).map((i) => [i.appid, i.update!]));
+}
+export const startUpdate = (appid: number) => invoke<void>("start_update", { appid });
 export const launch = (g: Game) => invoke<void>("launch_game", { appid: g.appid, install: !g.installed });
 
 export function hours(minutes: number): string {
@@ -101,6 +113,22 @@ export function ago(ts: number): string {
 
 export function gigabytes(bytes?: number): string {
   return bytes ? `${(bytes / 1024 ** 3).toFixed(1).replace(".", ",")} Go` : "";
+}
+
+export const PHASES: Record<UpdateInfo["phase"], string> = {
+  attente: "Mise à jour en attente",
+  telechargement: "Téléchargement",
+  installation: "Installation",
+  pause: "En pause",
+  verification: "Vérification des fichiers",
+};
+
+/** Avancement en pourcentage (0 si Steam n'a pas encore donné la taille). */
+export const progress = (u: UpdateInfo) => (u.total ? (u.done / u.total) * 100 : 0);
+
+export function speed(bytesPerSecond: number): string {
+  if (bytesPerSecond < 1024 ** 2) return `${Math.round(bytesPerSecond / 1024)} Ko/s`;
+  return `${(bytesPerSecond / 1024 ** 2).toFixed(1).replace(".", ",")} Mo/s`;
 }
 
 export function percent(value: number): string {

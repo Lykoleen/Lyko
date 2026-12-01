@@ -11,6 +11,58 @@ pub struct InstalledGame {
     pub size_on_disk: u64,
     /// true si une mise à jour est en attente ou en cours.
     pub needs_update: bool,
+    pub update: Option<UpdateInfo>,
+}
+
+/// État d'une mise à jour, lu dans l'appmanifest que Steam réécrit pendant le téléchargement.
+#[derive(Serialize, Clone, Debug)]
+pub struct UpdateInfo {
+    /// "attente" | "telechargement" | "installation" | "pause" | "verification"
+    pub phase: &'static str,
+    pub done: u64,
+    pub total: u64,
+    /// Le jeu tourne : Steam ne le mettra pas à jour avant sa fermeture.
+    pub running: bool,
+}
+
+// Bits de StateFlags (EAppState de Steam).
+const UPDATE_REQUIRED: u32 = 2;
+const APP_RUNNING: u32 = 64;
+const UPDATE_RUNNING: u32 = 256;
+const UPDATE_PAUSED: u32 = 512;
+const UPDATE_STARTED: u32 = 1024;
+const VALIDATING: u32 = 1 << 17;
+const PREALLOCATING: u32 = 1 << 19;
+const DOWNLOADING: u32 = 1 << 20;
+const STAGING: u32 = 1 << 21;
+const COMMITTING: u32 = 1 << 22;
+
+fn update_info(txt: &str, flags: u32) -> Option<UpdateInfo> {
+    let num = |k: &str| field(txt, k).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let busy = UPDATE_REQUIRED | UPDATE_RUNNING | UPDATE_PAUSED | UPDATE_STARTED | VALIDATING
+        | PREALLOCATING | DOWNLOADING | STAGING | COMMITTING;
+    if flags & busy == 0 {
+        return None;
+    }
+    let (dl_done, dl_total) = (num("BytesDownloaded"), num("BytesToDownload"));
+    let (st_done, st_total) = (num("BytesStaged"), num("BytesToStage"));
+    let phase = if flags & UPDATE_PAUSED != 0 {
+        "pause"
+    } else if flags & VALIDATING != 0 {
+        "verification"
+    } else if flags & (STAGING | COMMITTING) != 0 {
+        "installation"
+    } else if flags & (DOWNLOADING | PREALLOCATING | UPDATE_RUNNING) != 0 {
+        "telechargement"
+    } else {
+        "attente"
+    };
+    let (done, total) = if phase == "installation" && st_total > 0 {
+        (st_done, st_total)
+    } else {
+        (dl_done, dl_total)
+    };
+    Some(UpdateInfo { phase, done: done.min(total), total, running: flags & APP_RUNNING != 0 })
 }
 
 /// Dossier racine de Steam (registre Windows, sinon emplacements par défaut).
@@ -100,6 +152,7 @@ pub fn installed_games() -> Vec<InstalledGame> {
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(0),
                 needs_update: flags != 4,
+                update: update_info(&txt, flags),
             });
         }
     }
