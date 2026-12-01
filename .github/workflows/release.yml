@@ -35,6 +35,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Clé Steam intégrée à l'app (facultatif) : sans ce secret, l'assistant la demande.
+          LYKO_STEAM_KEY: ${{ secrets.LYKO_STEAM_KEY }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Lyko ${{ github.ref_name }}"

@@ -33,6 +33,8 @@ export default function Setup({ done, skip, canClose }: { done: () => void; skip
   const [step, setStep] = useState(1);
   const [detected, setDetected] = useState<Detected | null>(null);
   const [manual, setManual] = useState(false);
+  // Version compilée avec la clé de Tony : seule l'étape du compte reste.
+  const [embedded, setEmbedded] = useState(false);
   const [idInput, setIdInput] = useState("");
   const [key, setKey] = useState("");
   const [check, setCheck] = useState<Check | null>(null);
@@ -40,8 +42,9 @@ export default function Setup({ done, skip, canClose }: { done: () => void; skip
   const [error, setError] = useState("");
 
   useEffect(() => {
-    invoke<{ detected: Detected | null }>("get_setup_status").then((s) => {
+    invoke<{ detected: Detected | null; embedded_key: boolean }>("get_setup_status").then((s) => {
       setDetected(s.detected);
+      setEmbedded(s.embedded_key);
       if (!s.detected) setManual(true);
     });
   }, []);
@@ -51,7 +54,7 @@ export default function Setup({ done, skip, canClose }: { done: () => void; skip
   const connect = async () => {
     setBusy(true); setError("");
     try {
-      setCheck(await invoke<Check>("save_setup", { key, steamId }));
+      setCheck(await invoke<Check>("save_setup", { key: embedded ? "" : key, steamId }));
       setStep(3);
     } catch (e) { setError(String(e)); }
     setBusy(false);
@@ -63,6 +66,8 @@ export default function Setup({ done, skip, canClose }: { done: () => void; skip
     setBusy(false);
   };
 
+  const next = () => (embedded ? connect() : setStep(2));
+
   const ready = !!check && check.profile_public && check.games_visible;
 
   return (
@@ -71,16 +76,18 @@ export default function Setup({ done, skip, canClose }: { done: () => void; skip
         <div className="setup-head">
           <div className="logo">LYKO</div>
           <ol className="steps" aria-label="Étapes">
-            {["Ton compte", "Ta clé Steam", "Tes jeux visibles"].map((label, i) => (
-              <li key={label} className={step === i + 1 ? "current" : step > i + 1 ? "past" : ""}><b>{i + 1}</b>{label}</li>
-            ))}
+            {([[1, "Ton compte"], [2, "Ta clé Steam"], [3, "Tes jeux visibles"]] as const)
+              .filter(([n]) => !embedded || n !== 2)
+              .map(([n, label], i) => (
+                <li key={label} className={step === n ? "current" : step > n ? "past" : ""}><b>{i + 1}</b>{label}</li>
+              ))}
           </ol>
         </div>
 
         {step === 1 && (
           <section>
             <h1>Bienvenue dans Lyko</h1>
-            <p className="lead">Trois étapes, environ trois minutes, pour relier Lyko à ton compte Steam. Tout reste sur ce PC.</p>
+            <p className="lead">{embedded ? "Deux étapes, environ une minute," : "Trois étapes, environ trois minutes,"} pour relier Lyko à ton compte Steam. Tout reste sur ce PC.</p>
             {!manual && detected ? (
               <>
                 <div className="found">
@@ -88,7 +95,7 @@ export default function Setup({ done, skip, canClose }: { done: () => void; skip
                   <div><strong>{detected.persona || "Compte Steam"}</strong><small>Compte trouvé dans Steam sur ce PC</small></div>
                 </div>
                 <div className="row">
-                  <button className="btn-primary" onClick={() => setStep(2)}>C'est bien moi</button>
+                  <button className="btn-primary" disabled={busy} onClick={next}>{busy ? "Vérification…" : "C'est bien moi"}</button>
                   <button className="btn-ghost" onClick={() => setManual(true)}>Utiliser un autre compte</button>
                 </div>
               </>
@@ -107,11 +114,12 @@ export default function Setup({ done, skip, canClose }: { done: () => void; skip
                   {idInput && !steamId && <small className="warn">Il faut un nombre de 17 chiffres qui commence par 7656.</small>}
                 </label>
                 <div className="row">
-                  <button className="btn-primary" disabled={!steamId} onClick={() => setStep(2)}>Continuer</button>
+                  <button className="btn-primary" disabled={!steamId || busy} onClick={next}>{busy ? "Vérification…" : "Continuer"}</button>
                   {detected && <button className="btn-ghost" onClick={() => setManual(false)}>Revenir au compte détecté</button>}
                 </div>
               </>
             )}
+            {error && <p className="warn" role="alert">{error}</p>}
           </section>
         )}
 
