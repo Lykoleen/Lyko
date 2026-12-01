@@ -216,3 +216,4 @@ h3 { margin: 12px 0 0; font-size: 14px; font-weight: 600; color: var(--muted-lig
 .swatches label { width: 36px; height: 36px; border-radius: 50%; overflow: hidden; border: 1px dashed var(--muted); position: relative; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 18px; }
 .swatches input[type="color"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .panel h3 { margin-top: 8px; }
+.app-update-bar { flex-basis: 100%; }
