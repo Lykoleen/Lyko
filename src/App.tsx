@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  Achievement, Game, NewsItem, Player,
-  ago, art, getAchievements, getFriends, getNews, getProfile, gigabytes, hours, launch, loadLibrary,
+  Achievement, Game, Player,
+  ago, art, getAchievements, getFriends, getProfile, gigabytes, hours, launch, loadLibrary,
 } from "./api";
 import Setup from "./Setup";
 import { invoke } from "@tauri-apps/api/core";
@@ -133,12 +133,10 @@ function Library({ games, open }: { games: Game[]; open: (g: Game) => void }) {
 
 function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back: () => void }) {
   const [achievements, setAchievements] = useState<Achievement[] | null>(null);
-  const [news, setNews] = useState<NewsItem[]>([]);
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
-    setAchievements(null); setNews([]); setShowAll(false);
+    setAchievements(null); setShowAll(false);
     getAchievements(game.appid).then(setAchievements).catch(() => setAchievements([]));
-    getNews(game.appid).then((n) => setNews(n ?? [])).catch(() => setNews([]));
   }, [game.appid]);
 
   const done = achievements?.filter((a) => a.achieved).length ?? 0;
@@ -192,18 +190,6 @@ function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back
                       <small>{a.achieved ? `Débloqué · ${ago(a.unlocktime).toLowerCase()}` : a.description || "Verrouillé"}</small>
                     </span>
                   </div>
-                ))}
-              </div>
-            </>
-          )}
-          {news.length > 0 && (
-            <>
-              <h2 className="spaced">Actualités</h2>
-              <div className="news">
-                {news.slice(0, 3).map((n) => (
-                  <button key={n.gid} onClick={() => openUrl(n.url)}>
-                    <span>{n.title}</span><small>{ago(n.date)}</small>
-                  </button>
                 ))}
               </div>
             </>

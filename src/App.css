@@ -105,10 +105,6 @@ strong { font-weight: 600; }
 .achievement.locked { opacity: 0.55; }
 .achievement img { width: 48px; height: 48px; border-radius: 10px; flex: none; }
 .achievement span { min-width: 0; }
-.news { display: flex; flex-direction: column; }
-.news button { display: flex; justify-content: space-between; gap: 24px; padding: 16px 0; border-bottom: 1px solid var(--line-soft); font-weight: 500; }
-.news button:hover { color: var(--accent); }
-.news small { flex: none; }
 .info { padding: 16px; border-radius: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
 .info div { display: flex; justify-content: space-between; gap: 16px; }
 .info span { color: var(--muted); }

@@ -29,8 +29,6 @@ export type Achievement = {
   icongray: string;
 };
 
-export type NewsItem = { gid: string; title: string; url: string; date: number };
-
 type Art = { capsule?: string | null; hero?: string | null; header?: string | null; logo?: string | null };
 type Installed = { appid: number; name: string; install_dir: string; size_on_disk: number };
 type Owned = { appid: number; name: string; playtime_forever: number; rtime_last_played: number };
@@ -79,7 +77,6 @@ export async function loadLibrary(): Promise<{ games: Game[]; warning?: string }
 export const getProfile = () => invoke<Player>("get_profile");
 export const getFriends = () => invoke<Player[]>("get_friends");
 export const getAchievements = (appid: number) => invoke<Achievement[]>("get_achievements", { appid });
-export const getNews = (appid: number) => invoke<NewsItem[]>("get_news", { appid });
 export const launch = (g: Game) => invoke<void>("launch_game", { appid: g.appid, install: !g.installed });
 
 export function hours(minutes: number): string {
