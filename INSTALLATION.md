@@ -24,19 +24,17 @@ La clé est enregistrée uniquement sur ce PC, dans `%APPDATA%\com.tony.lyko\con
 
 ## A. Avec l'installateur
 
-### Créer l'installateur (à faire une fois, sur le PC qui a déjà le projet)
+### Récupérer l'installateur
 
-```
-npm run tauri build
-```
-
-L'installateur est créé dans `src-tauri\target\release\bundle\nsis\`, sous le nom `Lyko_0.1.0_x64-setup.exe`. C'est ce fichier qu'il faut envoyer.
+Sur la page **Releases** du dépôt (https://github.com/Lykoleen/Lyko/releases), télécharger le fichier qui se termine par `-setup.exe` dans la version la plus récente. La publication des versions est décrite dans [PUBLIER.md](PUBLIER.md).
 
 ### Installer sur le nouveau PC
 
-1. Lancer `Lyko_0.1.0_x64-setup.exe`. Windows peut afficher « Windows a protégé votre ordinateur », car l'app n'est pas signée : cliquer « Informations complémentaires » puis « Exécuter quand même ».
+1. Lancer le fichier téléchargé. Windows peut afficher « Windows a protégé votre ordinateur », car l'app n'est pas signée : cliquer « Informations complémentaires » puis « Exécuter quand même ».
 2. Si l'installateur propose d'installer **WebView2**, accepter. Il est déjà présent sur Windows 11.
 3. Lancer Lyko et suivre l'assistant.
+
+Ensuite, Lyko signale lui-même les nouvelles versions par un bandeau au démarrage.
 
 ## B. Depuis le code source
 

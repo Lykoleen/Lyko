@@ -5,6 +5,8 @@ import {
   ago, art, getAchievements, getDetails, getFriends, getProfile, gigabytes, hours, launch, loadLibrary, percent,
 } from "./api";
 import Setup from "./Setup";
+import { check, Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 
@@ -354,6 +356,15 @@ export default function App() {
 
   const [setup, setSetup] = useState<"hidden" | "first" | "again">("hidden");
 
+  const [update, setUpdate] = useState<Update | null>(null);
+  const [updating, setUpdating] = useState(false);
+
+  const installUpdate = async () => {
+    if (!update) return;
+    setUpdating(true);
+    try { await update.downloadAndInstall(); await relaunch(); } catch { setUpdating(false); }
+  };
+
   const refreshFriends = () => getFriends().then(setFriends).catch(() => setFriends([]));
   const loadAll = () => {
     loadLibrary().then((r) => { setGames(r.games); setError(r.warning ?? null); }).catch((e) => setError(String(e)));
@@ -367,6 +378,8 @@ export default function App() {
       if (!s.configured && localStorage.getItem("lyko.sansCle") !== "1") setSetup("first");
       else loadAll();
     });
+    // Mise à jour : simple vérification au démarrage, sans rien installer d'office.
+    check().then(setUpdate).catch(() => {});
     const timer = setInterval(refreshFriends, 60_000);
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearching(true); }
@@ -408,6 +421,13 @@ export default function App() {
       </header>
 
       <main>
+        {update && (
+          <div className="update card" role="status">
+            <span>La version {update.version} de Lyko est disponible.</span>
+            <button className="chip on" onClick={installUpdate} disabled={updating}>{updating ? "Installation…" : "Mettre à jour et redémarrer"}</button>
+            {!updating && <button className="link" onClick={() => setUpdate(null)}>Plus tard</button>}
+          </div>
+        )}
         {error && (
           <div className="error card">
             <h2>Bibliothèque Steam incomplète</h2>
