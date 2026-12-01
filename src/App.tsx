@@ -470,11 +470,20 @@ export default function App() {
 
   const [update, setUpdate] = useState<Update | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState(0);
+  const [updateFailed, setUpdateFailed] = useState(false);
 
-  const installUpdate = async () => {
-    if (!update) return;
-    setUpdating(true);
-    try { await update.downloadAndInstall(); await relaunch(); } catch { setUpdating(false); }
+  /** Télécharge et installe la nouvelle version de Lyko, puis redémarre. */
+  const installUpdate = async (u: Update) => {
+    setUpdating(true); setUpdateFailed(false); setUpdateProgress(0);
+    let total = 0, done = 0;
+    try {
+      await u.downloadAndInstall((e) => {
+        if (e.event === "Started") total = e.data.contentLength ?? 0;
+        if (e.event === "Progress" && total) { done += e.data.chunkLength; setUpdateProgress(Math.min(100, (done / total) * 100)); }
+      });
+      await relaunch();
+    } catch { setUpdating(false); setUpdateFailed(true); }
   };
 
   const refreshFriends = () => getFriends().then(setFriends).catch(() => setFriends([]));
@@ -524,8 +533,8 @@ export default function App() {
       if (!s.configured && localStorage.getItem("lyko.sansCle") !== "1") setSetup("first");
       else loadAll();
     });
-    // Mise à jour : simple vérification au démarrage, sans rien installer d'office.
-    check().then(setUpdate).catch(() => {});
+    // Nouvelle version de Lyko : installée d'office au lancement, puis redémarrage.
+    check().then((u) => { if (u) { setUpdate(u); installUpdate(u); } }).catch(() => {});
     const timer = setInterval(refreshFriends, 60_000);
     const updateTimer = setInterval(pollUpdates, 3000);
     pollUpdates();
@@ -572,9 +581,14 @@ export default function App() {
       <main>
         {update && (
           <div className="update card" role="status">
-            <span>La version {update.version} de Lyko est disponible.</span>
-            <button className="chip on" onClick={installUpdate} disabled={updating}>{updating ? "Installation…" : "Mettre à jour et redémarrer"}</button>
-            {!updating && <button className="link" onClick={() => setUpdate(null)}>Plus tard</button>}
+            <span>
+              {updateFailed
+                ? `La mise à jour vers la version ${update.version} a échoué.`
+                : `Mise à jour de Lyko vers la version ${update.version}… Lyko redémarrera tout seul.`}
+            </span>
+            {updating && <div className="bar app-update-bar"><div style={{ width: `${updateProgress}%` }} /></div>}
+            {updateFailed && <button className="chip on" onClick={() => installUpdate(update)}>Réessayer</button>}
+            {updateFailed && <button className="link" onClick={() => setUpdate(null)}>Plus tard</button>}
           </div>
         )}
         {games && <UpdatesCard games={games} open={open} />}
