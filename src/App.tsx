@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  Achievement, Details, Game, Player,
-  ago, art, getAchievements, getDetails, getFriends, getProfile, gigabytes, hours, launch, loadLibrary, percent,
+  Achievement, Details, Game, Player, UpdateInfo, PHASES,
+  ago, art, getAchievements, getDetails, getFriends, getProfile, getUpdates, gigabytes, hours, launch, loadLibrary, percent,
+  progress, speed, startUpdate,
 } from "./api";
 import Setup from "./Setup";
 import { check, Update } from "@tauri-apps/plugin-updater";
@@ -26,6 +27,42 @@ const SearchIcon = () => (
   </svg>
 );
 
+/** Mises à jour des jeux (lues dans Steam toutes les 3 s) et débit mesuré par jeu. */
+const Updates = createContext<{ updates: Record<number, UpdateInfo>; rates: Record<number, number> }>({ updates: {}, rates: {} });
+
+const size = (bytes: number) =>
+  bytes < 1024 ** 3 ? `${Math.round(bytes / 1024 ** 2)} Mo` : gigabytes(bytes);
+
+/** Ligne de texte d'une mise à jour : phase, pourcentage, quantité, débit. */
+function updateLabel(u: UpdateInfo, rate?: number): string {
+  if (u.running && u.phase === "attente") return "Mise à jour à la fermeture du jeu";
+  const parts = [PHASES[u.phase]];
+  if (u.total) parts.push(`${Math.floor(progress(u))} %`, `${size(u.done)} / ${size(u.total)}`);
+  if (u.phase === "telechargement" && rate) parts.push(speed(rate));
+  return parts.join(" · ");
+}
+
+function UpdateProgress({ appid, withButton }: { appid: number; withButton?: boolean }) {
+  const { updates, rates } = useContext(Updates);
+  const [asked, setAsked] = useState(false);
+  const u = updates[appid];
+  if (!u) return null;
+  const idle = u.phase === "attente" || u.phase === "pause";
+  return (
+    <div className="game-update">
+      <div className="update-line">
+        <span>{updateLabel(u, rates[appid])}</span>
+        {withButton && idle && !u.running && (
+          <button className="chip on" disabled={asked} onClick={() => { setAsked(true); startUpdate(appid).catch(() => setAsked(false)); }}>
+            {asked ? "Demandé à Steam…" : u.phase === "pause" ? "Reprendre" : "Mettre à jour"}
+          </button>
+        )}
+      </div>
+      <div className={`bar ${idle ? "idle" : ""}`}><div style={{ width: `${progress(u)}%` }} /></div>
+    </div>
+  );
+}
+
 /** Image avec repli sur un aplat portant le nom du jeu si le visuel manque. */
 function Cover({ game, kind, className }: { game: Game; kind: "capsule" | "hero" | "header"; className?: string }) {
   const [failed, setFailed] = useState(false);
@@ -48,12 +85,18 @@ function PlayButton({ game, large }: { game: Game; large?: boolean }) {
 }
 
 function Grid({ games, open }: { games: Game[]; open: (g: Game) => void }) {
+  const { updates } = useContext(Updates);
   return (
     <div className="grid">
       {games.map((g) => (
         <button key={g.appid} className="tile" onClick={() => open(g)} title={g.name}>
           <Cover game={g} kind="capsule" />
-          {g.installed && <span className="dot" aria-label="Installé" />}
+          {g.installed && !updates[g.appid] && <span className="dot" aria-label="Installé" />}
+          {updates[g.appid] && (
+            <span className="tile-progress" aria-label={`Mise à jour ${Math.floor(progress(updates[g.appid]))} %`}>
+              <i style={{ width: `${progress(updates[g.appid])}%` }} />
+            </span>
+          )}
         </button>
       ))}
     </div>
@@ -191,6 +234,7 @@ function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back
             <h1>{game.name}</h1>
             {details?.short_description && <p className="pitch">{plainText(details.short_description)}</p>}
             <div className="row"><PlayButton game={game} large /></div>
+            <UpdateProgress appid={game.appid} withButton />
           </div>
           <div className="stats">
             <div><b>{game.playtime_forever ? hours(game.playtime_forever) : "0 h"}</b><span>Temps de jeu</span></div>
@@ -277,6 +321,24 @@ function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back
   );
 }
 
+/** Bandeau en haut de page tant qu'au moins un jeu se met à jour. */
+function UpdatesCard({ games, open }: { games: Game[]; open: (g: Game) => void }) {
+  const { updates } = useContext(Updates);
+  const list = games.filter((g) => updates[g.appid]);
+  if (list.length === 0) return null;
+  return (
+    <div className="update card updates" role="status">
+      <strong>{list.length > 1 ? `${list.length} jeux en cours de mise à jour` : "Mise à jour en cours"}</strong>
+      {list.map((g) => (
+        <button key={g.appid} className="update-row" onClick={() => open(g)}>
+          <Cover game={g} kind="header" />
+          <span><b>{g.name}</b><UpdateProgress appid={g.appid} /></span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function FriendRow({ friend }: { friend: Player }) {
   const inGame = !!friend.gameextrainfo;
   const online = friend.personastate !== 0;
@@ -356,6 +418,11 @@ export default function App() {
 
   const [setup, setSetup] = useState<"hidden" | "first" | "again">("hidden");
 
+  const [gameUpdates, setGameUpdates] = useState<{ updates: Record<number, UpdateInfo>; rates: Record<number, number> }>({ updates: {}, rates: {} });
+  const sample = useRef<{ at: number; done: Record<number, number> }>({ at: 0, done: {} });
+  const pendingSince = useRef<Record<number, number>>({});
+  const forced = useRef(new Set<number>());
+
   const [update, setUpdate] = useState<Update | null>(null);
   const [updating, setUpdating] = useState(false);
 
@@ -372,6 +439,39 @@ export default function App() {
     refreshFriends();
   };
 
+  /**
+   * Suit les mises à jour des jeux. Steam télécharge seul la plupart d'entre elles ;
+   * si l'une reste en attente plus de 45 s (Steam fermé, file bloquée), Lyko la force une fois.
+   */
+  const pollUpdates = async () => {
+    let updates: Record<number, UpdateInfo>;
+    try { updates = await getUpdates(); } catch { return; }
+    const now = Date.now();
+    const prev = sample.current;
+    const rates: Record<number, number> = {};
+    for (const [id, u] of Object.entries(updates)) {
+      const before = prev.done[+id];
+      if (before !== undefined && u.done > before && prev.at) rates[+id] = ((u.done - before) * 1000) / (now - prev.at);
+      if (u.phase === "attente" && !u.running) {
+        const since = (pendingSince.current[+id] ??= now);
+        if (now - since > 45_000 && !forced.current.has(+id)) {
+          forced.current.add(+id);
+          startUpdate(+id).catch(() => {});
+        }
+      } else {
+        delete pendingSince.current[+id];
+      }
+    }
+    // Une mise à jour vient de se terminer : on relit la bibliothèque (taille sur le disque).
+    const finished = Object.keys(prev.done).some((id) => !updates[+id]);
+    sample.current = { at: now, done: Object.fromEntries(Object.entries(updates).map(([id, u]) => [id, u.done])) };
+    setGameUpdates((old) => ({ updates, rates: { ...old.rates, ...rates } }));
+    if (finished) {
+      for (const id of Object.keys(pendingSince.current)) if (!updates[+id]) delete pendingSince.current[+id];
+      loadLibrary().then((r) => setGames(r.games)).catch(() => {});
+    }
+  };
+
   useEffect(() => {
     invoke<{ configured: boolean }>("get_setup_status").then((s) => {
       // Premier lancement : l'assistant, sauf si la personne a choisi de s'en passer.
@@ -381,11 +481,13 @@ export default function App() {
     // Mise à jour : simple vérification au démarrage, sans rien installer d'office.
     check().then(setUpdate).catch(() => {});
     const timer = setInterval(refreshFriends, 60_000);
+    const updateTimer = setInterval(pollUpdates, 3000);
+    pollUpdates();
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearching(true); }
     };
     window.addEventListener("keydown", onKey);
-    return () => { clearInterval(timer); window.removeEventListener("keydown", onKey); };
+    return () => { clearInterval(timer); clearInterval(updateTimer); window.removeEventListener("keydown", onKey); };
   }, []);
 
   const closeSetup = (withoutKey: boolean) => {
@@ -403,6 +505,7 @@ export default function App() {
   }
 
   return (
+    <Updates.Provider value={gameUpdates}>
     <div className="app">
       <header className="topbar">
         <div className="logo">LYKO</div>
@@ -428,6 +531,7 @@ export default function App() {
             {!updating && <button className="link" onClick={() => setUpdate(null)}>Plus tard</button>}
           </div>
         )}
+        {games && <UpdatesCard games={games} open={open} />}
         {error && (
           <div className="error card">
             <h2>Bibliothèque Steam incomplète</h2>
@@ -445,5 +549,6 @@ export default function App() {
       {searching && games && <Search games={games} open={open} close={() => setSearching(false)} />}
       {showFriends && <FriendsPanel friends={friends} close={() => setShowFriends(false)} />}
     </div>
+    </Updates.Provider>
   );
 }
