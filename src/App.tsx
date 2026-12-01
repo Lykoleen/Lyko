@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  Achievement, Game, Player,
-  ago, art, getAchievements, getFriends, getProfile, gigabytes, hours, launch, loadLibrary,
+  Achievement, Details, Game, Player,
+  ago, art, getAchievements, getDetails, getFriends, getProfile, gigabytes, hours, launch, loadLibrary, percent,
 } from "./api";
 import Setup from "./Setup";
 import { invoke } from "@tauri-apps/api/core";
@@ -11,6 +11,9 @@ import "./App.css";
 type View = { page: "home" } | { page: "library" } | { page: "game"; appid: number };
 type Filter = "all" | "installed";
 type Sort = "recent" | "playtime" | "name";
+
+/** La description vient du store avec des entités HTML : on n'en garde que le texte. */
+const plainText = (html: string) => new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
 
 const PlayIcon = () => (
   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z" /></svg>
@@ -134,8 +137,11 @@ function Library({ games, open }: { games: Game[]; open: (g: Game) => void }) {
 function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back: () => void }) {
   const [achievements, setAchievements] = useState<Achievement[] | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [details, setDetails] = useState<Details | null>(null);
+  const [zoom, setZoom] = useState<number | null>(null);
   useEffect(() => {
-    setAchievements(null); setShowAll(false);
+    setAchievements(null); setShowAll(false); setDetails(null); setZoom(null);
+    getDetails(game.appid).then(setDetails).catch(() => setDetails(null));
     getAchievements(game.appid).then(setAchievements).catch(() => setAchievements([]));
   }, [game.appid]);
 
@@ -145,6 +151,25 @@ function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back
     () => [...(achievements ?? [])].sort((a, b) => Number(b.achieved) - Number(a.achieved) || b.unlocktime - a.unlocktime),
     [achievements],
   );
+  // Les trois succès obtenus que le moins de joueurs possèdent.
+  const rare = useMemo(
+    () => (achievements ?? [])
+      .filter((a) => a.achieved && a.percent != null)
+      .sort((a, b) => a.percent! - b.percent!)
+      .slice(0, 3),
+    [achievements],
+  );
+  const shots = details?.screenshots ?? [];
+  useEffect(() => {
+    if (zoom === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setZoom(null);
+      if (e.key === "ArrowRight") setZoom((z) => (z === null ? z : (z + 1) % shots.length));
+      if (e.key === "ArrowLeft") setZoom((z) => (z === null ? z : (z - 1 + shots.length) % shots.length));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoom, shots.length]);
   const playing = friends.filter((f) => f.gameid === String(game.appid));
 
   return (
@@ -162,6 +187,7 @@ function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back
               {game.installed && <span className="dot inline" />}{game.installed ? "Installé" : "Non installé"}
             </div>
             <h1>{game.name}</h1>
+            {details?.short_description && <p className="pitch">{plainText(details.short_description)}</p>}
             <div className="row"><PlayButton game={game} large /></div>
           </div>
           <div className="stats">
@@ -174,6 +200,18 @@ function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back
 
       <div className="columns">
         <section className="main-col">
+          {shots.length > 0 && (
+            <>
+              <h2>Captures</h2>
+              <div className="shots">
+                {shots.map((shot, i) => (
+                  <button key={shot.id} onClick={() => setZoom(i)} aria-label={`Agrandir la capture ${i + 1}`}>
+                    <img src={shot.path_thumbnail} alt="" loading="lazy" />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {total > 0 && (
             <>
               <div className="block-head">
@@ -181,13 +219,28 @@ function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back
                 {total > 4 && <button className="link" onClick={() => setShowAll(!showAll)}>{showAll ? "Réduire" : "Tout voir"}</button>}
               </div>
               <div className="bar"><div style={{ width: `${(done / total) * 100}%` }} /></div>
+              {rare.length > 0 && (
+                <>
+                  <h3>Tes succès les plus rares</h3>
+                  <div className="rare">
+                    {rare.map((a) => (
+                      <div key={a.apiname} title={a.description}>
+                        <img src={a.icon} alt="" />
+                        <strong>{a.name}</strong>
+                        <small><b>{percent(a.percent!)}</b> des joueurs l'ont</small>
+                      </div>
+                    ))}
+                  </div>
+                  <h3>Tous les succès</h3>
+                </>
+              )}
               <div className="achievements">
                 {(showAll ? sorted : sorted.slice(0, 4)).map((a) => (
                   <div key={a.apiname} className={`achievement ${a.achieved ? "" : "locked"}`}>
                     <img src={a.achieved ? a.icon : a.icongray} alt="" />
                     <span>
                       <strong>{a.name}</strong>
-                      <small>{a.achieved ? `Débloqué · ${ago(a.unlocktime).toLowerCase()}` : a.description || "Verrouillé"}</small>
+                      <small>{a.achieved ? `Débloqué · ${ago(a.unlocktime).toLowerCase()}` : a.description || "Verrouillé"}{a.percent != null && ` · ${percent(a.percent)} des joueurs`}</small>
                     </span>
                   </div>
                 ))}
@@ -210,6 +263,14 @@ function GamePage({ game, friends, back }: { game: Game; friends: Player[]; back
           </div>
         </aside>
       </div>
+
+      {zoom !== null && shots[zoom] && (
+        <div className="overlay lightbox" onClick={() => setZoom(null)}>
+          <button className="nav" aria-label="Capture précédente" onClick={(e) => { e.stopPropagation(); setZoom((zoom - 1 + shots.length) % shots.length); }}>‹</button>
+          <img src={shots[zoom].path_full} alt={`Capture ${zoom + 1} sur ${shots.length}`} onClick={(e) => e.stopPropagation()} />
+          <button className="nav" aria-label="Capture suivante" onClick={(e) => { e.stopPropagation(); setZoom((zoom + 1) % shots.length); }}>›</button>
+        </div>
+      )}
     </>
   );
 }

@@ -27,7 +27,11 @@ export type Achievement = {
   unlocktime: number;
   icon: string;
   icongray: string;
+  percent?: number | null;
 };
+
+export type Screenshot = { id: number; path_thumbnail: string; path_full: string };
+export type Details = { short_description?: string; screenshots?: Screenshot[] };
 
 type Art = { capsule?: string | null; hero?: string | null; header?: string | null; logo?: string | null };
 type Installed = { appid: number; name: string; install_dir: string; size_on_disk: number };
@@ -77,6 +81,7 @@ export async function loadLibrary(): Promise<{ games: Game[]; warning?: string }
 export const getProfile = () => invoke<Player>("get_profile");
 export const getFriends = () => invoke<Player[]>("get_friends");
 export const getAchievements = (appid: number) => invoke<Achievement[]>("get_achievements", { appid });
+export const getDetails = (appid: number) => invoke<Details>("get_app_details", { appid });
 export const launch = (g: Game) => invoke<void>("launch_game", { appid: g.appid, install: !g.installed });
 
 export function hours(minutes: number): string {
@@ -96,4 +101,8 @@ export function ago(ts: number): string {
 
 export function gigabytes(bytes?: number): string {
   return bytes ? `${(bytes / 1024 ** 3).toFixed(1).replace(".", ",")} Go` : "";
+}
+
+export function percent(value: number): string {
+  return `${value < 10 ? value.toFixed(1).replace(".", ",") : Math.round(value)} %`;
 }

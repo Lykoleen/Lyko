@@ -63,6 +63,8 @@ pub struct Achievement {
     pub unlocktime: u64,
     pub icon: String,
     pub icongray: String,
+    /// Part des joueurs du jeu ayant ce succès, en pourcentage.
+    pub percent: Option<f64>,
 }
 
 /// Les erreurs techniques (réseau, format) sont en anglais : on affiche un message français.
@@ -271,6 +273,26 @@ impl Steam {
                     .collect()
             })
             .unwrap_or_default();
+        let global = self
+            .get(
+                "ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/",
+                &[("gameid", &id)],
+            )
+            .await
+            .unwrap_or(Value::Null);
+        // Selon les jeux, Steam renvoie le pourcentage en nombre ou en texte.
+        let rarity: HashMap<String, f64> = global["achievementpercentages"]["achievements"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| {
+                        let p = &x["percent"];
+                        let value = p.as_f64().or_else(|| p.as_str()?.parse().ok())?;
+                        Some((x["name"].as_str()?.to_string(), value))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let list = schema["game"]["availableGameStats"]["achievements"]
             .as_array()
             .cloned()
@@ -287,6 +309,7 @@ impl Steam {
                     description: s("description"),
                     icon: s("icon"),
                     icongray: s("icongray"),
+                    percent: rarity.get(&apiname).copied(),
                     apiname,
                 }
             })
