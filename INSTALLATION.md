@@ -5,16 +5,22 @@ Lyko fonctionne sur Windows 10 et 11. Deux façons de l'installer :
 - **A. Avec l'installateur** : le plus simple, rien à compiler. À choisir pour un proche.
 - **B. Depuis le code source** : pour modifier l'app. Demande d'installer des outils de développement.
 
-Dans les deux cas, chaque personne utilise **sa propre clé API Steam et son propre SteamID**. La clé n'est pas contenue dans l'installateur : elle est lue au lancement dans un fichier `.env`. Ne partage jamais ton fichier `.env`.
+Dans les deux cas, chaque personne utilise **son propre compte Steam et sa propre clé Steam**. Rien de personnel n'est contenu dans l'installateur.
 
-## Avant tout : ce qu'il faut côté Steam
+## Ce qu'il faut avant de commencer
 
-1. **Le client Steam installé** et connecté sur le PC. Lyko lance les jeux à travers lui.
-2. **Un profil Steam public.** Dans Steam : ton pseudo > Profil > Modifier le profil > Paramètres de confidentialité, puis passer « Mon profil » et « Détails des jeux » sur Public.
-3. **Ton SteamID64** : un nombre de 17 chiffres qui commence par 7656. Dans Steam : ton pseudo en haut à droite > Détails du compte. Il est affiché sous le nom du compte.
-4. **Une clé API Steam** : va sur https://steamcommunity.com/dev/apikey, mets `localhost` comme nom de domaine et valide. Steam ne donne une clé qu'aux comptes ayant dépensé au moins 5 $ sur le store.
+- **Le client Steam installé** et connecté sur le PC. Lyko lance les jeux à travers lui.
+- Un compte Steam ayant dépensé au moins 5 $ sur le store : Steam ne donne une clé qu'à ces comptes. Sans clé, Lyko fonctionne quand même, mais n'affiche que les jeux installés sur le PC.
 
-Sans clé, Lyko démarre quand même, mais n'affiche que les jeux installés sur le PC.
+## Au premier lancement : l'assistant
+
+Lyko ouvre un assistant en trois étapes, avec un bouton qui ouvre la bonne page Steam à chaque fois :
+
+1. **Ton compte** : Lyko détecte le compte connecté dans Steam sur ce PC. Il suffit de confirmer.
+2. **Ta clé Steam** : l'assistant ouvre la page des clés. Tu écris `localhost` comme nom de domaine, tu valides, puis tu colles la clé dans Lyko.
+3. **Tes jeux visibles** : Lyko vérifie que ton profil laisse voir tes jeux. Si ce n'est pas le cas, il ouvre tes paramètres de confidentialité Steam : passe « Mon profil » et « Détails des jeux » sur Public, puis clique sur « Vérifier à nouveau ».
+
+La clé est enregistrée uniquement sur ce PC, dans `%APPDATA%\com.tony.lyko\config.json`. Pour relancer l'assistant plus tard, clique sur ton avatar en haut à droite.
 
 ## A. Avec l'installateur
 
@@ -30,15 +36,7 @@ L'installateur est créé dans `src-tauri\target\release\bundle\nsis\`, sous le 
 
 1. Lancer `Lyko_0.1.0_x64-setup.exe`. Windows peut afficher « Windows a protégé votre ordinateur », car l'app n'est pas signée : cliquer « Informations complémentaires » puis « Exécuter quand même ».
 2. Si l'installateur propose d'installer **WebView2**, accepter. Il est déjà présent sur Windows 11.
-3. Ouvrir le dossier d'installation : clic droit sur le raccourci Lyko > « Ouvrir l'emplacement du fichier ». Par défaut c'est `%LOCALAPPDATA%\Lyko`.
-4. Dans ce dossier, à côté de `Lyko.exe`, créer un fichier nommé `.env` (avec le Bloc-notes, en choisissant « Tous les fichiers » à l'enregistrement pour éviter `.env.txt`) contenant :
-
-   ```
-   STEAM_API_KEY=ta_cle
-   STEAM_ID=ton_steamid64
-   ```
-
-5. Lancer Lyko.
+3. Lancer Lyko et suivre l'assistant.
 
 ## B. Depuis le code source
 
@@ -68,11 +66,9 @@ cargo --version
 ```
 git clone https://github.com/Lykoleen/Lyko.git
 cd Lyko
-copy .env.example .env
-notepad .env
 ```
 
-Renseigner `STEAM_API_KEY` et `STEAM_ID`, puis enregistrer.
+Aucun fichier à remplir : l'assistant s'ouvre au premier lancement. Pour le développement, un fichier `.env` (copie de `.env.example`) reste accepté à la place.
 
 ### 3. Lancer
 
@@ -87,10 +83,9 @@ La première compilation prend 5 à 10 minutes. Les suivantes sont rapides.
 
 | Symptôme | Cause probable |
 | --- | --- |
-| « STEAM_API_KEY manquant dans le fichier .env » | Le fichier `.env` est absent, mal placé ou s'appelle `.env.txt`. |
-| « Clé API refusée (403) » | Clé mal recopiée ou révoquée. |
+| « Steam refuse cette clé » | Clé mal recopiée ou révoquée. Relancer l'assistant en cliquant sur l'avatar. |
 | « Bibliothèque vide » | « Détails des jeux » n'est pas en Public sur le profil Steam. |
-| « Profil introuvable » | Le `STEAM_ID` n'est pas le SteamID64 à 17 chiffres. |
+| « Aucun compte Steam ne correspond à ce SteamID » | L'identifiant saisi n'est pas l'ID Steam à 17 chiffres. |
 | Le bouton Jouer ne fait rien | Le client Steam n'est pas installé ou pas lancé. |
 | `cargo` ou `npm` non reconnu | PowerShell n'a pas été rouvert après l'installation des outils. |
 | Erreur `link.exe not found` à la compilation | Les Build Tools C++ ne sont pas installés (étape B.1). |

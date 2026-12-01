@@ -45,6 +45,16 @@ pub struct OwnedGame {
 }
 
 #[derive(Serialize, Clone, Debug)]
+pub struct SetupCheck {
+    pub persona: String,
+    pub avatar: String,
+    pub profile_public: bool,
+    pub games_visible: bool,
+    pub games_count: u64,
+    pub friends_visible: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
 pub struct Achievement {
     pub apiname: String,
     pub name: String,
@@ -62,16 +72,59 @@ fn err<E: std::fmt::Display>(_e: E) -> String {
 }
 
 impl Steam {
-    pub fn from_env() -> Result<Self, String> {
-        let key = std::env::var("STEAM_API_KEY")
-            .map_err(|_| "STEAM_API_KEY manquant dans le fichier .env".to_string())?;
-        let steam_id = std::env::var("STEAM_ID")
-            .map_err(|_| "STEAM_ID manquant dans le fichier .env".to_string())?;
-        Ok(Self {
+    pub fn new(key: String, steam_id: String) -> Self {
+        Self {
             http: reqwest::Client::new(),
             key,
             steam_id,
             details_cache: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Repli pour le développement : identifiants lus dans le fichier .env.
+    pub fn from_env() -> Option<Self> {
+        let key = std::env::var("STEAM_API_KEY")
+            .ok()
+            .filter(|k| !k.is_empty())?;
+        let steam_id = std::env::var("STEAM_ID").ok().filter(|k| !k.is_empty())?;
+        Some(Self::new(key, steam_id))
+    }
+
+    /// Vérifie la clé, le SteamID et ce que le profil laisse voir.
+    pub async fn check(&self) -> Result<SetupCheck, String> {
+        let v = self
+            .get(
+                "ISteamUser/GetPlayerSummaries/v2/",
+                &[("steamids", &self.steam_id)],
+            )
+            .await?;
+        let me = &v["response"]["players"][0];
+        if me.is_null() {
+            return Err("Aucun compte Steam ne correspond à ce SteamID.".into());
+        }
+        let games = self
+            .get(
+                "IPlayerService/GetOwnedGames/v1/",
+                &[
+                    ("steamid", &self.steam_id),
+                    ("include_played_free_games", "1"),
+                ],
+            )
+            .await
+            .unwrap_or(Value::Null);
+        let friends = self
+            .get(
+                "ISteamUser/GetFriendList/v1/",
+                &[("steamid", &self.steam_id), ("relationship", "friend")],
+            )
+            .await;
+        Ok(SetupCheck {
+            persona: me["personaname"].as_str().unwrap_or_default().to_string(),
+            avatar: me["avatarfull"].as_str().unwrap_or_default().to_string(),
+            profile_public: me["communityvisibilitystate"].as_u64() == Some(3),
+            games_visible: games["response"]["games"].is_array(),
+            games_count: games["response"]["game_count"].as_u64().unwrap_or(0),
+            friends_visible: friends.is_ok(),
         })
     }
 
@@ -87,7 +140,10 @@ impl Steam {
             .map_err(err)?;
         let status = res.status();
         if status.as_u16() == 403 {
-            return Err("Clé API refusée (403). Vérifie STEAM_API_KEY.".into());
+            return Err("Steam refuse cette clé. Vérifie que tu l'as copiée en entier.".into());
+        }
+        if status.as_u16() == 401 {
+            return Err("Cette information est privée sur ton profil Steam.".into());
         }
         if !status.is_success() {
             return Err(format!(

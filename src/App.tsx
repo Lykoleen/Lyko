@@ -4,6 +4,8 @@ import {
   Achievement, Game, NewsItem, Player,
   ago, art, getAchievements, getFriends, getNews, getProfile, gigabytes, hours, launch, loadLibrary,
 } from "./api";
+import Setup from "./Setup";
+import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 
 type View = { page: "home" } | { page: "library" } | { page: "game"; appid: number };
@@ -303,12 +305,21 @@ export default function App() {
   const [searching, setSearching] = useState(false);
   const [showFriends, setShowFriends] = useState(false);
 
+  const [setup, setSetup] = useState<"hidden" | "first" | "again">("hidden");
+
   const refreshFriends = () => getFriends().then(setFriends).catch(() => setFriends([]));
+  const loadAll = () => {
+    loadLibrary().then((r) => { setGames(r.games); setError(r.warning ?? null); }).catch((e) => setError(String(e)));
+    getProfile().then(setProfile).catch(() => setProfile(null));
+    refreshFriends();
+  };
 
   useEffect(() => {
-    loadLibrary().then((r) => { setGames(r.games); setError(r.warning ?? null); }).catch((e) => setError(String(e)));
-    getProfile().then(setProfile).catch(() => {});
-    refreshFriends();
+    invoke<{ configured: boolean }>("get_setup_status").then((s) => {
+      // Premier lancement : l'assistant, sauf si la personne a choisi de s'en passer.
+      if (!s.configured && localStorage.getItem("lyko.sansCle") !== "1") setSetup("first");
+      else loadAll();
+    });
     const timer = setInterval(refreshFriends, 60_000);
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearching(true); }
@@ -317,9 +328,19 @@ export default function App() {
     return () => { clearInterval(timer); window.removeEventListener("keydown", onKey); };
   }, []);
 
+  const closeSetup = (withoutKey: boolean) => {
+    if (withoutKey) localStorage.setItem("lyko.sansCle", "1"); else localStorage.removeItem("lyko.sansCle");
+    setSetup("hidden");
+    loadAll();
+  };
+
   const open = (g: Game) => { setView({ page: "game", appid: g.appid }); window.scrollTo(0, 0); };
   const current = view.page === "game" ? games?.find((g) => g.appid === view.appid) : undefined;
   const onlineCount = friends.filter((f) => f.personastate !== 0).length;
+
+  if (setup !== "hidden") {
+    return <Setup done={() => closeSetup(false)} skip={() => closeSetup(true)} canClose={setup === "again"} />;
+  }
 
   return (
     <div className="app">
@@ -332,10 +353,10 @@ export default function App() {
         </nav>
         <div className="row">
           <button className="icon-btn" aria-label="Rechercher (Ctrl+K)" title="Rechercher (Ctrl+K)" onClick={() => setSearching(true)}><SearchIcon /></button>
-          <span className="avatar me">
-            {profile ? <img src={profile.avatarfull} alt={profile.personaname} /> : null}
+          <button className="avatar me" aria-label="Compte Steam et configuration" title="Compte Steam et configuration" onClick={() => setSetup("again")}>
+            {profile ? <img src={profile.avatarfull} alt="" /> : null}
             <i className="in-game" />
-          </span>
+          </button>
         </div>
       </header>
 
@@ -345,6 +366,7 @@ export default function App() {
             <h2>Bibliothèque Steam incomplète</h2>
             <p>{error}</p>
             <p className="muted">Seuls les jeux installés sur ce PC sont affichés.</p>
+            <button className="link" onClick={() => setSetup("again")}>Relier mon compte Steam</button>
           </div>
         )}
         {!games && !error && <p className="empty">Chargement…</p>}

@@ -159,3 +159,27 @@ pub fn all_art() -> std::collections::HashMap<u32, Art> {
     }
     out
 }
+
+#[derive(Serialize, Clone, Debug)]
+pub struct LocalAccount {
+    pub steam_id: String,
+    pub persona: String,
+}
+
+/// Compte connecté en dernier dans le client Steam de ce PC (config/loginusers.vdf).
+pub fn local_account() -> Option<LocalAccount> {
+    let txt = std::fs::read_to_string(steam_root()?.join("config").join("loginusers.vdf")).ok()?;
+    let re = Regex::new(r#""(7656\d{13})"\s*\{([^}]*)\}"#).unwrap();
+    let mut first = None;
+    for c in re.captures_iter(&txt) {
+        let account = LocalAccount {
+            steam_id: c[1].to_string(),
+            persona: field(&c[2], "PersonaName").unwrap_or_default().to_string(),
+        };
+        if field(&c[2], "MostRecent") == Some("1") {
+            return Some(account);
+        }
+        first.get_or_insert(account);
+    }
+    first
+}

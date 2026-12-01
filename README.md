@@ -13,12 +13,7 @@ Pour installer Lyko sur un autre PC, voir [INSTALLATION.md](INSTALLATION.md).
 
 ## Configuration
 
-Copier `.env.example` en `.env` et remplir :
-
-- `STEAM_API_KEY` : clé obtenue sur https://steamcommunity.com/dev/apikey
-- `STEAM_ID` : ton SteamID64
-
-Le profil Steam et « Détails des jeux » doivent être publics.
+Au premier lancement, un assistant relie l'app au compte Steam (compte détecté, clé API, confidentialité du profil). En développement, un fichier `.env` copié de `.env.example` est accepté à la place.
 
 ## Lancer
 
