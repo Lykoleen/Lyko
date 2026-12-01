@@ -9,10 +9,24 @@ use steam::{Achievement, OwnedGame, Player, SetupCheck, Steam};
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 
+include!(concat!(env!("OUT_DIR"), "/embedded_key.rs"));
+
+/// Clé intégrée à cette version de Lyko, si elle a été compilée avec.
+fn embedded_key() -> Option<String> {
+    let key: String = EMBEDDED_KEY
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b ^ (i as u8).wrapping_mul(73).wrapping_add(151)) as char)
+        .collect();
+    (!key.is_empty()).then_some(key)
+}
+
 static STEAM: RwLock<Option<Arc<Steam>>> = RwLock::new(None);
 
 #[derive(Serialize, Deserialize)]
 struct Config {
+    /// Vide quand Lyko utilise la clé intégrée.
+    #[serde(default)]
     steam_api_key: String,
     steam_id: String,
 }
@@ -22,6 +36,8 @@ struct SetupStatus {
     configured: bool,
     /// Compte détecté dans le client Steam du PC, pour préremplir l'assistant.
     detected: Option<local::LocalAccount>,
+    /// Lyko a une clé intégrée : l'assistant ne demande que le SteamID.
+    embedded_key: bool,
 }
 
 fn client() -> Result<Arc<Steam>, String> {
@@ -44,6 +60,7 @@ fn get_setup_status() -> SetupStatus {
     SetupStatus {
         configured: STEAM.read().unwrap().is_some(),
         detected: local::local_account(),
+        embedded_key: embedded_key().is_some(),
     }
 }
 
@@ -58,7 +75,12 @@ async fn save_setup(
         steam_api_key: key.trim().to_string(),
         steam_id: steam_id.trim().to_string(),
     };
-    let candidate = Steam::new(config.steam_api_key.clone(), config.steam_id.clone());
+    let key = if config.steam_api_key.is_empty() {
+        embedded_key().ok_or_else(|| "Indique une clé Steam.".to_string())?
+    } else {
+        config.steam_api_key.clone()
+    };
+    let candidate = Steam::new(key, config.steam_id.clone());
     let check = candidate.check().await?;
     let path = config_path(&app)?;
     let write = || -> std::io::Result<()> {
@@ -155,7 +177,8 @@ fn load_client(app: &tauri::AppHandle) -> Option<Steam> {
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|bytes| serde_json::from_slice::<Config>(&bytes).ok());
     if let Some(c) = saved {
-        return Some(Steam::new(c.steam_api_key, c.steam_id));
+        let key = Some(c.steam_api_key).filter(|k| !k.is_empty()).or_else(embedded_key)?;
+        return Some(Steam::new(key, c.steam_id));
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
