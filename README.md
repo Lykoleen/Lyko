@@ -2,6 +2,8 @@
 
 Client Steam perso, épuré. Tauri 2 + React + TypeScript.
 
+Pour installer Lyko sur un autre PC, voir [INSTALLATION.md](INSTALLATION.md).
+
 ## Prérequis (Windows)
 
 - Node.js 20+
