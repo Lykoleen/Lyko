@@ -9,6 +9,7 @@ import Setup from "./Setup";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { invoke } from "@tauri-apps/api/core";
+import { DEFAULT_ACCENT, PRESETS, applyAccent, savePseudo, savedAccent, savedPseudo } from "./theme";
 import "./App.css";
 
 type View = { page: "home" } | { page: "library" } | { page: "game"; appid: number };
@@ -368,6 +369,48 @@ function FriendsPanel({ friends, close }: { friends: Player[]; close: () => void
   );
 }
 
+function SettingsPanel({ profile, pseudo, setPseudo, close, relink }: {
+  profile: Player | null; pseudo: string; setPseudo: (v: string) => void; close: () => void; relink: () => void;
+}) {
+  const [accent, setAccent] = useState(savedAccent);
+  const pick = (hex: string) => { setAccent(hex); applyAccent(hex, true); };
+  return (
+    <div className="overlay" onClick={close}>
+      <aside className="panel" onClick={(e) => e.stopPropagation()} aria-label="Paramètres">
+        <h2>Paramètres</h2>
+        <div className="me-card">
+          <span className="avatar">{profile && <img src={profile.avatarfull} alt="" />}</span>
+          <span>
+            <strong>{pseudo || profile?.personaname || "Joueur"}</strong>
+            {profile && pseudo && <small>Steam : {profile.personaname}</small>}
+          </span>
+        </div>
+
+        <label className="field">
+          <span>Pseudo</span>
+          <input value={pseudo} maxLength={24} placeholder="Affiché en haut à gauche" onChange={(e) => { setPseudo(e.target.value); savePseudo(e.target.value); }} />
+        </label>
+
+        <h3>Couleur néon</h3>
+        <div className="swatches">
+          {PRESETS.map((c) => (
+            <button key={c} className={accent === c ? "on" : ""} style={{ "--c": c } as React.CSSProperties} aria-label={`Couleur ${c}`} onClick={() => pick(c)} />
+          ))}
+          <label title="Couleur personnalisée" style={PRESETS.includes(accent) ? undefined : { background: accent, borderStyle: "solid" }}>
+            {PRESETS.includes(accent) ? "+" : ""}
+            {/* onInput : la couleur change en direct pendant qu'on déplace le curseur. */}
+            <input type="color" value={accent} onInput={(e) => pick((e.target as HTMLInputElement).value)} onChange={(e) => pick(e.target.value)} aria-label="Couleur personnalisée" />
+          </label>
+        </div>
+        {accent !== DEFAULT_ACCENT && <button className="link" onClick={() => pick(DEFAULT_ACCENT)}>Revenir au cyan d'origine</button>}
+
+        <h3>Compte Steam</h3>
+        <button className="btn-ghost" onClick={relink}>Relier un autre compte Steam</button>
+      </aside>
+    </div>
+  );
+}
+
 function Search({ games, open, close }: { games: Game[]; open: (g: Game) => void; close: () => void }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -415,6 +458,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [showFriends, setShowFriends] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [pseudo, setPseudo] = useState(savedPseudo);
 
   const [setup, setSetup] = useState<"hidden" | "first" | "again">("hidden");
 
@@ -473,6 +518,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    applyAccent(savedAccent());
     invoke<{ configured: boolean }>("get_setup_status").then((s) => {
       // Premier lancement : l'assistant, sauf si la personne a choisi de s'en passer.
       if (!s.configured && localStorage.getItem("lyko.sansCle") !== "1") setSetup("first");
@@ -508,7 +554,7 @@ export default function App() {
     <Updates.Provider value={gameUpdates}>
     <div className="app">
       <header className="topbar">
-        <div className="logo">LYKO</div>
+        <div className="logo" title={pseudo || "Lyko"}>{pseudo.trim() || "Lyko"}</div>
         <nav>
           <button className={view.page === "home" ? "on" : ""} onClick={() => setView({ page: "home" })}>Accueil</button>
           <button className={view.page !== "home" ? "on" : ""} onClick={() => setView({ page: "library" })}>Bibliothèque</button>
@@ -516,7 +562,7 @@ export default function App() {
         </nav>
         <div className="row">
           <button className="icon-btn" aria-label="Rechercher (Ctrl+K)" title="Rechercher (Ctrl+K)" onClick={() => setSearching(true)}><SearchIcon /></button>
-          <button className="avatar me" aria-label="Compte Steam et configuration" title="Compte Steam et configuration" onClick={() => setSetup("again")}>
+          <button className="avatar me" aria-label="Paramètres" title="Paramètres" onClick={() => setShowSettings(true)}>
             {profile ? <img src={profile.avatarfull} alt="" /> : null}
             <i className="in-game" />
           </button>
@@ -547,6 +593,10 @@ export default function App() {
       </main>
 
       {searching && games && <Search games={games} open={open} close={() => setSearching(false)} />}
+      {showSettings && (
+        <SettingsPanel profile={profile} pseudo={pseudo} setPseudo={setPseudo} close={() => setShowSettings(false)}
+          relink={() => { setShowSettings(false); setSetup("again"); }} />
+      )}
       {showFriends && <FriendsPanel friends={friends} close={() => setShowFriends(false)} />}
     </div>
     </Updates.Provider>
