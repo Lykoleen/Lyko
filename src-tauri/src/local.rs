@@ -91,6 +91,25 @@ pub fn steam_root() -> Option<PathBuf> {
     .find(|p| p.exists())
 }
 
+/// Exécutable de Steam (registre Windows, sinon dans le dossier racine).
+pub fn steam_exe() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use winreg::RegKey;
+        use winreg::enums::HKEY_CURRENT_USER;
+        if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") {
+            if let Ok(p) = k.get_value::<String, _>("SteamExe") {
+                let p = PathBuf::from(p.replace('/', "\\"));
+                if p.exists() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    let exe = steam_root()?.join(if cfg!(windows) { "steam.exe" } else { "steam" });
+    exe.exists().then_some(exe)
+}
+
 fn library_folders(root: &Path) -> Vec<PathBuf> {
     let mut out = vec![root.to_path_buf()];
     let vdf = root.join("steamapps").join("libraryfolders.vdf");

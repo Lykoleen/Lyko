@@ -160,6 +160,17 @@ fn get_art() -> std::collections::HashMap<u32, local::Art> {
 /// Lance (ou installe si absent) un jeu via le client Steam.
 #[tauri::command]
 fn launch_game(app: tauri::AppHandle, appid: u32, install: bool) -> Result<(), String> {
+    // Steam démarre en silence (-silent) s'il est fermé, puis lance le jeu sans afficher sa fenêtre.
+    if !install {
+        if let Some(exe) = local::steam_exe() {
+            let launched = std::process::Command::new(exe)
+                .args(["-silent", "-applaunch", &appid.to_string()])
+                .spawn();
+            if launched.is_ok() {
+                return Ok(());
+            }
+        }
+    }
     let url = if install {
         format!("steam://install/{appid}")
     } else {
